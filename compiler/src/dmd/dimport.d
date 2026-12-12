@@ -40,6 +40,21 @@ extern (C++) final class Import : Dsymbol
     // corresponding AliasDeclarations for alias=name pairs
     AliasDeclarations aliasdecls;
 
+    version (LanguageServer)
+    {
+        // symbols found through this import, recorded by the symbol search
+        //  (dsymbolsem.d SearchVisitor) for IDE import use analysis
+        Dsymbols usedSymbols;
+
+        void recordUsedSymbol(Dsymbol s) nothrow
+        {
+            foreach (ref u; usedSymbols)
+                if (u is s)
+                    return;
+            usedSymbols.push(s);
+        }
+    }
+
     extern (D) this(Loc loc, IdentifierAtLoc[] packages, Identifier id, IdentifierAtLoc aliasId, int isstatic)
     {
         Identifier selectIdent()

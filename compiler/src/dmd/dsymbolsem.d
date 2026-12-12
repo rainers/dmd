@@ -3746,7 +3746,7 @@ private extern(C++) final class DsymbolSemanticVisitor : Visitor
 
             if (!imp.isstatic)
             {
-                scopesym.importScope(imp.mod, imp.visibility);
+                scopesym.importScope(imp.mod, imp.visibility, imp);
             }
 
 
@@ -7818,6 +7818,12 @@ private extern(C++) class SearchVisitor : Visitor
             if (s1)
             {
                 //printf("\tfound in locals = '%s.%s'\n",toChars(),s1.toChars());
+                version (LanguageServer)
+                    if (sds.isModule())
+                        if (auto ad = s1.isAliasDeclaration())
+                            if (ad._import) // internal alias of a selective or renamed import
+                                if (auto imp = ad._import.isImport())
+                                    imp.recordUsedSymbol(s1);
                 return setResult(s1);
             }
         }
@@ -7829,6 +7835,7 @@ private extern(C++) class SearchVisitor : Visitor
 
         //printf(" look in imports\n");
         Dsymbol s = null;
+        version (LanguageServer) Import sFromImport = null; // import the symbol was found through
         OverloadSet a = null;
         // Look in imported modules
         for (size_t i = 0; i < sds.importedScopes.length; i++)
@@ -7836,6 +7843,18 @@ private extern(C++) class SearchVisitor : Visitor
             // If private import, don't search it
             if ((flags & SearchOpt.ignorePrivateImports) && sds.visibilities[i] == Visibility.Kind.private_)
                 continue;
+            version (LanguageServer)
+            {
+                // Which import statement provided this imported scope?
+                //  null for template mixins and when the import is unknown
+                Import curImport = null;
+                if (sds.importedImports && i < sds.importedImports.length)
+                {
+                    Dsymbol impSym = (*sds.importedImports)[i];
+                    if (impSym)
+                        curImport = impSym.isImport();
+                }
+            }
             SearchOptFlags sflags = flags & (SearchOpt.ignoreErrors | SearchOpt.ignoreAmbiguous); // remember these in recursive searches
             Dsymbol ss = (*sds.importedScopes)[i];
             //printf("\tscanning import '%s', visibilities = %d, isModule = %p, isImport = %p\n", ss.toChars(), visibilities[i], ss.isModule(), ss.isImport());
@@ -7862,6 +7881,7 @@ private extern(C++) class SearchVisitor : Visitor
             if (!s)
             {
                 s = s2;
+                version (LanguageServer) sFromImport = curImport;
                 if (s && s.isOverloadSet())
                     a = sds.mergeOverloadSet(ident, a, s);
             }
@@ -7905,7 +7925,10 @@ private extern(C++) class SearchVisitor : Visitor
                                 a = sds.mergeOverloadSet(ident, a, s2);
                             }
                             if (!symbolIsVisible(sds, s))
+                            {
                                 s = s2;
+                                version (LanguageServer) sFromImport = curImport;
+                            }
                             continue;
                         }
 
@@ -7953,6 +7976,9 @@ private extern(C++) class SearchVisitor : Visitor
                     a = sds.mergeOverloadSet(ident, a, s);
                 s = a;
             }
+            version (LanguageServer)
+                if (sFromImport !is null && sds.isModule())
+                    sFromImport.recordUsedSymbol(s);
             //printf("\tfound in imports %s.%s\n", toChars(), s.toChars());
             return setResult(s);
         }
@@ -8584,7 +8610,7 @@ extern(C++) class ImportAllVisitor : Visitor
         if (sc.explicitVisibility)
             imp.visibility = sc.visibility;
         if (!imp.isstatic && !imp.aliasId && !imp.names.length)
-            sc.scopesym.importScope(imp.mod, imp.visibility);
+            sc.scopesym.importScope(imp.mod, imp.visibility, imp);
         // Enable access to pkgs/mod as soon as posible, because compiler
         // can traverse them before the import gets semantic (Issue: 21501)
         if (!imp.aliasId && !imp.names.length)

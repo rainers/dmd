@@ -1166,6 +1166,10 @@ extern (C++) class ScopeDsymbol : Dsymbol
     /// symbols whose members have been imported, i.e. imported modules and template mixins
     Dsymbols* importedScopes;
     Visibility.Kind* visibilities; // array of Visibility.Kind, one for each import
+    version (LanguageServer)
+    Dsymbols* importedImports; // parallel to importedScopes: the Import that caused
+                                //  each entry (null for template mixins), for IDE
+                                //  import use analysis
 
 private:
 
@@ -1199,7 +1203,7 @@ public:
         return sds;
     }
 
-    void importScope(Dsymbol s, Visibility visibility) nothrow
+    void importScope(Dsymbol s, Visibility visibility, Dsymbol importSym = null) nothrow
     {
         //printf("%s.ScopeDsymbol::importScope(%s, %d)\n", toChars(), s.toChars(), visibility);
         // No circular or redundant import's
@@ -1216,6 +1220,9 @@ public:
                     {
                         if (visibility.kind > visibilities[i])
                             visibilities[i] = visibility.kind; // upgrade access
+                        version (LanguageServer)
+                            if (importSym !is null)
+                                (*importedImports)[i] = importSym;
                         return;
                     }
                 }
@@ -1223,6 +1230,12 @@ public:
             importedScopes.push(s);
             visibilities = cast(Visibility.Kind*)mem.xrealloc(visibilities, importedScopes.length * (visibilities[0]).sizeof);
             visibilities[importedScopes.length - 1] = visibility.kind;
+            version (LanguageServer)
+            {
+                if (!importedImports)
+                    importedImports = new Dsymbols();
+                importedImports.push(importSym);
+            }
         }
     }
 
@@ -1533,11 +1546,11 @@ extern (C++) final class ForwardingScopeDsymbol : ScopeDsymbol
         return forward.symtabLookup(s,id);
     }
 
-    override void importScope(Dsymbol s, Visibility visibility)
+    override void importScope(Dsymbol s, Visibility visibility, Dsymbol importSym = null)
     {
         auto forward = parent.isScopeDsymbol();
         assert(forward);
-        forward.importScope(s, visibility);
+        forward.importScope(s, visibility, importSym);
     }
 
     override const(char)* kind()const{ return "local scope"; }
